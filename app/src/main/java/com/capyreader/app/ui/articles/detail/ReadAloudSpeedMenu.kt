@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,6 +43,7 @@ private val PITCH_OPTIONS = listOf(
  * Toolbar control for read-aloud playback speed (and pitch). Opens a dropdown of
  * speed multipliers plus a pitch selector. Selections are persisted by the caller.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReadAloudSpeedMenu(
     speed: Float,
