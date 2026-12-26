@@ -1,0 +1,71 @@
+name: Release TTS APK
+
+on:
+  push:
+    tags:
+      - "v*-tts*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v2026.12.1219-tts.1)"
+        required: true
+        type: string
+
+concurrency:
+  group: release-tts-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build and publish TTS APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Write signing config
+        env:
+          ENCODED_RELEASE_KEYSTORE: ${{ secrets.ENCODED_RELEASE_KEYSTORE }}
+          PROP_KEY_ALIAS: ${{ secrets.PROP_KEY_ALIAS }}
+          PROP_KEY_PASSWORD: ${{ secrets.PROP_KEY_PASSWORD }}
+          PROP_STORE_PASSWORD: ${{ secrets.PROP_STORE_PASSWORD }}
+        run: |
+          if [ -z "$ENCODED_RELEASE_KEYSTORE" ]; then
+            echo "Missing ENCODED_RELEASE_KEYSTORE secret" >&2
+            exit 1
+          fi
+          echo "$ENCODED_RELEASE_KEYSTORE" | base64 --decode > ./release.keystore
+          {
+            echo "key_alias=$PROP_KEY_ALIAS"
+            echo "key_password=$PROP_KEY_PASSWORD"
+            echo "store_password=$PROP_STORE_PASSWORD"
+          } > ./secrets.properties
+
+      - name: Build free release APK
+        run: ./gradlew clean assembleFreeRelease --stacktrace
+
+      - name: Verify APK exists
+        run: |
+          ls -lh app/build/outputs/apk/free/release/app-free-release.apk
+          sha256sum app/build/outputs/apk/free/release/app-free-release.apk
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: Capy Reader TTS ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            app/build/outputs/apk/free/release/app-free-release.apk

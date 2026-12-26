@@ -387,6 +387,15 @@
     <string name="reader_play_audio">Play audio</string>
     <string name="reader_article_truncated">This article is too long to show in full.</string>
     <string name="reader_open_in_browser">Open in browser</string>
+    <string name="article_actions_read_aloud">Read aloud</string>
+    <string name="article_actions_read_aloud_stop">Stop reading</string>
+    <string name="read_aloud_speed">Speed</string>
+    <string name="read_aloud_pitch">Pitch</string>
+    <string name="read_aloud_pitch_low">Low</string>
+    <string name="read_aloud_pitch_normal">Normal</string>
+    <string name="read_aloud_pitch_high">High</string>
+    <string name="read_aloud_voice">Voice</string>
+    <string name="read_aloud_voice_automatic">Automatic (best)</string>
     <string name="mark_read_position_toolbar">Toolbar</string>
     <string name="mark_read_position_floating_action_button">Floating Action Button</string>
     <string name="mark_all_read_button_position">Mark All Read Button Position</string>

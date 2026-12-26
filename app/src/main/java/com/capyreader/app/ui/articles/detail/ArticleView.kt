@@ -20,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,7 @@ import com.capyreader.app.preferences.ArticleVerticalSwipe.OPEN_ARTICLE_IN_BROWS
 import com.capyreader.app.preferences.ArticleVerticalSwipe.PREVIOUS_ARTICLE
 import com.capyreader.app.ui.LocalLinkOpener
 import com.capyreader.app.ui.articles.LocalFullContent
+import com.capyreader.app.ui.articles.audio.AudioPlayerController
 import com.capyreader.app.ui.articles.reader.PageDirection
 import com.capyreader.app.ui.collectChangesWithDefault
 import com.capyreader.app.ui.components.pullrefresh.SwipeRefresh
@@ -142,6 +144,32 @@ fun ArticleView(
 
     HideNavigationBarWhilePagingEffect(hide = !showToolBar)
 
+    val audioController: AudioPlayerController = koinInject()
+    val readAloudArticleId by audioController.currentReadAloudArticleId.collectAsState()
+    val isReadingAloud = readAloudArticleId == article.id
+    val isReadAloudPlaying by audioController.isPlaying.collectAsState()
+    val readAloudSpeed by appPreferences.readerOptions.readAloudSpeed.collectChangesWithDefault()
+    val readAloudPitch by appPreferences.readerOptions.readAloudPitch.collectChangesWithDefault()
+    val readAloudVoice by appPreferences.readerOptions.readAloudVoice.collectChangesWithDefault()
+
+    fun startReadAloud(speed: Float, pitch: Float, voice: String) {
+        audioController.readAloud(
+            articleID = article.id,
+            title = article.title,
+            feedName = article.feedName,
+            artworkUrl = article.imageURL,
+            contentHTML = article.content,
+            speed = speed,
+            pitch = pitch,
+            voiceName = voice,
+        )
+    }
+
+    // Stop reading aloud when navigating away to a different article.
+    LaunchedEffect(article.id) {
+        audioController.stopReadAloudIfNot(article.id)
+    }
+
     val contentPadding = rememberContentPadding(pinToolbars)
 
     CompositionLocalProvider(
@@ -219,6 +247,30 @@ fun ArticleView(
                 onDeletePage = onDeletePage,
                 isFullscreen = isFullscreen,
                 onToggleFullscreen = onToggleFullscreen,
+                isReadingAloud = isReadingAloud,
+                isReadAloudPlaying = isReadAloudPlaying,
+                onStartReadAloud = { startReadAloud(readAloudSpeed, readAloudPitch, readAloudVoice) },
+                onPlayPauseReadAloud = {
+                    if (isReadAloudPlaying) audioController.pause() else audioController.resume()
+                },
+                onStopReadAloud = { audioController.stopReadAloud() },
+                onSkipBackReadAloud = { audioController.skipBack() },
+                onSkipForwardReadAloud = { audioController.skipForward() },
+                readAloudSpeed = readAloudSpeed,
+                readAloudPitch = readAloudPitch,
+                readAloudVoice = readAloudVoice,
+                onSelectReadAloudSpeed = { speed ->
+                    appPreferences.readerOptions.readAloudSpeed.set(speed)
+                    if (isReadingAloud) startReadAloud(speed, readAloudPitch, readAloudVoice)
+                },
+                onSelectReadAloudPitch = { pitch ->
+                    appPreferences.readerOptions.readAloudPitch.set(pitch)
+                    if (isReadingAloud) startReadAloud(readAloudSpeed, pitch, readAloudVoice)
+                },
+                onSelectReadAloudVoice = { voice ->
+                    appPreferences.readerOptions.readAloudVoice.set(voice)
+                    if (isReadingAloud) startReadAloud(readAloudSpeed, readAloudPitch, voice)
+                },
                 onClose = onBackPressed,
             )
 

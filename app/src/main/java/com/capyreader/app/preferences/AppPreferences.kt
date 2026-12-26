@@ -153,6 +153,16 @@ class AppPreferences(context: Context) {
 
         val titleFollowsBodyFont: Preference<Boolean>
             get() = preferenceStore.getBoolean("article_title_follows_body_font", false)
+
+        val readAloudSpeed: Preference<Float>
+            get() = preferenceStore.getFloat("article_read_aloud_speed", 1.0f)
+
+        val readAloudPitch: Preference<Float>
+            get() = preferenceStore.getFloat("article_read_aloud_pitch", 1.0f)
+
+        // Read-aloud voice by engine voice name; blank = automatic (best available).
+        val readAloudVoice: Preference<String>
+            get() = preferenceStore.getString("article_read_aloud_voice")
     }
 
     class ArticleListOptions(private val preferenceStore: PreferenceStore) {
