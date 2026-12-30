@@ -27,6 +27,14 @@ Fork of [jocmp/capyreader](https://github.com/jocmp/capyreader) with article rea
 3. The `Release TTS APK` GitHub Actions workflow builds `assembleFreeRelease` and publishes the APK.
    (It can also be run manually with a tag input.)
 
+## Weekly automatic upstream sync
+
+`.github/workflows/sync-upstream.yml` runs weekly (Monday 06:00 UTC) and checks only upstream stable releases
+(non-prerelease, non-draft tags; `-nightly` tags are ignored). When a new stable release appears it merges the
+release tag into `main`, bumps `versionCode`/`versionName` (`<tag>-tts.1`), updates `.github/upstream-release`,
+pushes tag `v<tag>-tts.1`, and calls `release-tts.yml` to build/publish the APK. Merge conflicts abort the sync
+and open/update a fork issue.
+
 Signing secrets are stored in the fork (`ENCODED_RELEASE_KEYSTORE`, `PROP_KEY_ALIAS`,
 `PROP_KEY_PASSWORD`, `PROP_STORE_PASSWORD`). The local copy is in `release.keystore`,
 `secrets.properties`, and `signing.env` (all excluded from git; back them up to keep update signing working).

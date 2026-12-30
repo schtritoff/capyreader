@@ -1,0 +1,130 @@
+name: Weekly Upstream Sync
+
+on:
+  schedule:
+    # Every Monday at 06:00 UTC
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync:
+    name: Check and merge upstream release
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.sync.outputs.should_release }}
+      tag: ${{ steps.sync.outputs.tag }}
+    steps:
+      - name: Checkout fork main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sync latest upstream stable release
+        id: sync
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Only stable, non-prerelease, non-draft GitHub releases (tagged releases).
+          # Nightly tags are published upstream as prereleases and are ignored.
+          UPSTREAM_TAG=$(gh api repos/jocmp/capyreader/releases \
+            --jq '[.[] | select(.prerelease == false and .draft == false)][0].tag_name')
+          if [ -z "$UPSTREAM_TAG" ] || [ "$UPSTREAM_TAG" = "null" ]; then
+            echo "Could not determine latest upstream stable release" >&2
+            exit 1
+          fi
+          echo "Latest upstream stable release: $UPSTREAM_TAG"
+
+          CURRENT_UPSTREAM=$(cat .github/upstream-release 2>/dev/null | tr -d '[:space:]' || true)
+          echo "Currently synced upstream release: ${CURRENT_UPSTREAM:-none}"
+
+          if [ "$UPSTREAM_TAG" = "$CURRENT_UPSTREAM" ]; then
+            echo "Already synced to $UPSTREAM_TAG; nothing to do."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "New upstream release detected: ${CURRENT_UPSTREAM:-none} -> $UPSTREAM_TAG"
+
+          git remote add upstream https://github.com/jocmp/capyreader.git 2>/dev/null \
+            || git remote set-url upstream https://github.com/jocmp/capyreader.git
+          git fetch --no-tags upstream "+refs/tags/${UPSTREAM_TAG}:refs/tags/${UPSTREAM_TAG}"
+
+          PREV_CODE=$(grep -E '^[[:space:]]*versionCode[[:space:]]*=' app/build.gradle.kts \
+            | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          if ! [[ "$PREV_CODE" =~ ^[0-9]+$ ]]; then
+            echo "Could not read current versionCode from app/build.gradle.kts" >&2
+            exit 1
+          fi
+          NEW_CODE=$((PREV_CODE + 1))
+          CLEAN_TAG="${UPSTREAM_TAG#v}"
+          NEW_VERSION="${CLEAN_TAG}-tts.1"
+          NEW_TAG="v${NEW_VERSION}"
+
+          if git rev-parse -q --verify "refs/tags/${NEW_TAG}" >/dev/null; then
+            echo "Tag ${NEW_TAG} already exists; refusing to overwrite" >&2
+            exit 1
+          fi
+
+          if git merge-base --is-ancestor "refs/tags/${UPSTREAM_TAG}" HEAD; then
+            echo "Upstream release ${UPSTREAM_TAG} is already an ancestor of main; updating version/state only."
+          else
+            if ! git merge --no-commit --no-ff "refs/tags/${UPSTREAM_TAG}"; then
+              echo "Merge conflict while merging upstream release ${UPSTREAM_TAG}" >&2
+              git merge --abort || true
+              BODY=$(printf 'The weekly upstream sync could not merge upstream release `%s` into `main`.\n\nResolve the conflicts locally (TTS changes touch `ArticleView.kt`, `ArticleTopBar.kt`, `AudioPlayerController.kt`, `MediaPlaybackService.kt` and preferences/strings), push to `main`, bump `versionCode`/`versionName` in `app/build.gradle.kts`, update `.github/upstream-release` to `%s`, and push a release tag, or re-run this workflow after resolving.\n\nWorkflow run: %s/%s/actions/runs/%s\n' \
+                "$UPSTREAM_TAG" "$UPSTREAM_TAG" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+              TITLE="Upstream sync failed for ${UPSTREAM_TAG}"
+              EXISTING_ISSUE=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+                --search "${TITLE} in:title" --json number --jq '.[0].number // empty')
+              if [ -n "$EXISTING_ISSUE" ]; then
+                gh issue comment "$EXISTING_ISSUE" --repo "$GITHUB_REPOSITORY" --body "$BODY" || true
+              else
+                gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY" || true
+              fi
+              exit 1
+            fi
+          fi
+
+          # The merge may have brought upstream's versionName/versionCode; replace with
+          # the next monotonically increasing fork version.
+          perl -0pi -e "s/(versionCode\s*=\s*)\d+/\${1}${NEW_CODE}/" app/build.gradle.kts
+          perl -0pi -e "s/(versionName\s*=\s*\")[^\"]*(\")/\${1}${NEW_VERSION}\${2}/" app/build.gradle.kts
+          grep -nE 'versionCode|versionName' app/build.gradle.kts | head -5
+          echo "$UPSTREAM_TAG" > .github/upstream-release
+
+          git add app/build.gradle.kts .github/upstream-release
+          if [ -f .git/MERGE_HEAD ]; then
+            git commit -m "Merge upstream release ${UPSTREAM_TAG} into TTS fork"
+          else
+            git commit -m "Bump TTS fork version for upstream release ${UPSTREAM_TAG}"
+          fi
+
+          git push origin HEAD:main
+          git tag -a "$NEW_TAG" -m "Capy Reader TTS ${NEW_VERSION}"
+          git push origin "$NEW_TAG"
+
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "tag=${NEW_TAG}" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Build and publish TTS APK
+    needs: sync
+    if: needs.sync.outputs.should_release == 'true'
+    uses: ./.github/workflows/release-tts.yml
+    with:
+      tag: ${{ needs.sync.outputs.tag }}
+    secrets: inherit

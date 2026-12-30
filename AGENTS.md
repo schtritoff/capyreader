@@ -56,6 +56,21 @@ Do not install Java/Android SDK or other dev dependencies on the host. Builds ru
 - Official Capy Reader is signed with a different key and same package name: uninstall the official app before first install (local app data is lost, sync account must be re-added). Future fork releases update normally.
 - Read-aloud uses the system default TTS engine; SherpaTTS requires the matching language voice model downloaded in SherpaTTS. UI language (e.g. Serbian) may differ from article language; `ArticleTextToSpeech` detects article language / available voices.
 
+## Weekly upstream sync (GitHub Actions)
+
+`.github/workflows/sync-upstream.yml` runs every Monday at 06:00 UTC (and can be run manually via `workflow_dispatch`):
+
+1. Reads the latest **stable** upstream GitHub release from `jocmp/capyreader` (`prerelease == false`, so nightly tags are ignored).
+2. Compares it with `.github/upstream-release` (last upstream release merged into the fork). If same, it exits without doing anything.
+3. Otherwise fetches the upstream release tag, merges it into fork `main` with `--no-ff`/`--no-commit`, and:
+   - increments `versionCode` in `app/build.gradle.kts` by 1;
+   - sets `versionName` to `<upstream-tag>-tts.1`;
+   - updates `.github/upstream-release` and commits the merge.
+4. Pushes `main`, creates/pushes tag `v<upstream-tag>-tts.1`, then calls the reusable `release-tts.yml` workflow to build and publish the APK (`GITHUB_TOKEN` pushes do not trigger `push` workflows automatically, hence the explicit `workflow_call`).
+5. If the merge conflicts, it aborts the merge, opens/comments on a fork issue titled `Upstream sync failed for <tag>`, and fails the run. Resolve locally, update `.github/upstream-release`, bump version and push a release tag, or re-run after fixing.
+
+Manual `workflow_dispatch` of `release-tts.yml` requires an **existing** tag (the workflow checks out `inputs.tag`). Normal releases are created by pushing a `v...-tts...` tag locally or by the weekly sync workflow.
+
 ## Working in this folder
 
 - Project folder: `/root/projects/capyreader-tts` (repo root; git branch `tts-read-aloud`, also pushed to fork `main`).
